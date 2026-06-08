@@ -2,6 +2,7 @@ import { NestFactory } from '@nestjs/core';
 import { ValidationPipe } from '@nestjs/common';
 import { SwaggerModule, DocumentBuilder } from '@nestjs/swagger';
 import helmet from 'helmet';
+import { json, urlencoded } from 'express';
 import { AppModule } from './app.module';
 import { ShutdownService } from './common/services/shutdown.service';
 import * as dotenv from 'dotenv';
@@ -65,7 +66,12 @@ STORAGE_PATH=./data/media
 }
 
 async function bootstrap() {
-  const app = await NestFactory.create(AppModule);
+  // Disable the built-in body parser so we can set a higher limit for base64 media payloads.
+  // The default Express limit (100KB) is far too small for any real-world media file.
+  const app = await NestFactory.create(AppModule, { bodyParser: false });
+  const bodyLimit = process.env.MAX_REQUEST_BODY_SIZE ?? '50mb';
+  app.use(json({ limit: bodyLimit }));
+  app.use(urlencoded({ extended: true, limit: bodyLimit }));
 
   // Enable shutdown hooks for graceful shutdown
   app.enableShutdownHooks();

@@ -1,4 +1,4 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, BadRequestException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import * as fs from 'fs';
 import * as path from 'path';
@@ -246,13 +246,24 @@ export class StorageService {
     return files;
   }
 
+  private resolveLocalPath(filePath: string): string {
+    const root = path.resolve(this.localPath);
+    const fullPath = path.resolve(root, filePath);
+
+    if (fullPath !== root && !fullPath.startsWith(root + path.sep)) {
+      throw new BadRequestException(`Invalid file path: ${filePath}`);
+    }
+
+    return fullPath;
+  }
+
   private getLocalFile(filePath: string): Promise<Buffer> {
-    const fullPath = path.join(this.localPath, filePath);
+    const fullPath = this.resolveLocalPath(filePath);
     return Promise.resolve(fs.readFileSync(fullPath));
   }
 
   private putLocalFile(filePath: string, data: Buffer): Promise<void> {
-    const fullPath = path.join(this.localPath, filePath);
+    const fullPath = this.resolveLocalPath(filePath);
     const dir = path.dirname(fullPath);
 
     if (!fs.existsSync(dir)) {

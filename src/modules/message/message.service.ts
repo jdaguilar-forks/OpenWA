@@ -2,6 +2,7 @@ import { Injectable, BadRequestException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import { SessionService } from '../session/session.service';
+import { StorageService } from '../../common/storage/storage.service';
 import { SendTextMessageDto, SendMediaMessageDto, MessageResponseDto } from './dto';
 import { MediaInput } from '../../engine/interfaces/whatsapp-engine.interface';
 import { Message, MessageDirection, MessageStatus } from './entities/message.entity';
@@ -20,6 +21,7 @@ export class MessageService {
     private readonly messageRepository: Repository<Message>,
     private readonly sessionService: SessionService,
     private readonly hookManager: HookManager,
+    private readonly storageService: StorageService,
   ) {}
 
   async sendText(sessionId: string, dto: SendTextMessageDto): Promise<MessageResponseDto> {
@@ -84,7 +86,7 @@ export class MessageService {
 
   async sendImage(sessionId: string, dto: SendMediaMessageDto): Promise<MessageResponseDto> {
     const engine = this.getEngine(sessionId);
-    const media = this.buildMediaInput(dto);
+    const media = await this.buildMediaInput(dto);
 
     // Save message as pending BEFORE sending
     const message = await this.saveOutgoingMessage(sessionId, {
@@ -115,7 +117,7 @@ export class MessageService {
 
   async sendVideo(sessionId: string, dto: SendMediaMessageDto): Promise<MessageResponseDto> {
     const engine = this.getEngine(sessionId);
-    const media = this.buildMediaInput(dto);
+    const media = await this.buildMediaInput(dto);
 
     // Save message as pending BEFORE sending
     const message = await this.saveOutgoingMessage(sessionId, {
@@ -146,7 +148,7 @@ export class MessageService {
 
   async sendAudio(sessionId: string, dto: SendMediaMessageDto): Promise<MessageResponseDto> {
     const engine = this.getEngine(sessionId);
-    const media = this.buildMediaInput(dto);
+    const media = await this.buildMediaInput(dto);
 
     // Save message as pending BEFORE sending
     const message = await this.saveOutgoingMessage(sessionId, {
@@ -176,7 +178,7 @@ export class MessageService {
 
   async sendDocument(sessionId: string, dto: SendMediaMessageDto): Promise<MessageResponseDto> {
     const engine = this.getEngine(sessionId);
-    const media = this.buildMediaInput(dto);
+    const media = await this.buildMediaInput(dto);
 
     // Save message as pending BEFORE sending
     const message = await this.saveOutgoingMessage(sessionId, {
@@ -307,7 +309,7 @@ export class MessageService {
 
   async sendSticker(sessionId: string, dto: SendMediaMessageDto): Promise<MessageResponseDto> {
     const engine = this.getEngine(sessionId);
-    const media = this.buildMediaInput(dto);
+    const media = await this.buildMediaInput(dto);
 
     // Save message as pending BEFORE sending
     const message = await this.saveOutgoingMessage(sessionId, {
@@ -474,13 +476,22 @@ export class MessageService {
     return engine;
   }
 
-  private buildMediaInput(dto: SendMediaMessageDto): MediaInput {
-    if (!dto.url && !dto.base64) {
-      throw new BadRequestException('Either url or base64 must be provided');
+  private async buildMediaInput(dto: SendMediaMessageDto): Promise<MediaInput> {
+    if (!dto.url && !dto.base64 && !dto.path) {
+      throw new BadRequestException('Either url, base64, or path must be provided');
     }
 
-    if (dto.base64 && !dto.mimetype) {
-      throw new BadRequestException('mimetype is required when using base64 data');
+    if ((dto.base64 || dto.path) && !dto.mimetype) {
+      throw new BadRequestException('mimetype is required when using base64 or path data');
+    }
+
+    if (dto.path) {
+      return {
+        mimetype: dto.mimetype!,
+        data: await this.storageService.getFile(dto.path),
+        filename: dto.filename,
+        caption: dto.caption,
+      };
     }
 
     return {

@@ -7,6 +7,13 @@ import { Message, MessageDirection, MessageStatus } from './entities/message.ent
 import { SessionService } from '../session/session.service';
 import { HookManager } from '../../core/hooks';
 
+// StorageService pulls in `archiver` (ESM-only), which Jest can't transform —
+// stub the module so it's never loaded by the test runner.
+jest.mock('../../common/storage/storage.service', () => ({
+  StorageService: jest.fn(),
+}));
+import { StorageService } from '../../common/storage/storage.service';
+
 const mockEngineResult = { id: 'wa-msg-1', timestamp: 1706868000 };
 
 function createMockEngine() {
@@ -32,6 +39,7 @@ describe('MessageService', () => {
   let repository: jest.Mocked<Partial<Repository<Message>>>;
   let sessionService: jest.Mocked<Partial<SessionService>>;
   let hookManager: jest.Mocked<Partial<HookManager>>;
+  let storageService: jest.Mocked<Partial<StorageService>>;
   let mockEngine: ReturnType<typeof createMockEngine>;
 
   beforeEach(async () => {
@@ -55,12 +63,17 @@ describe('MessageService', () => {
       }),
     };
 
+    storageService = {
+      getFile: jest.fn().mockResolvedValue(Buffer.from('file-bytes')),
+    };
+
     const module: TestingModule = await Test.createTestingModule({
       providers: [
         MessageService,
         { provide: getRepositoryToken(Message, 'data'), useValue: repository },
         { provide: SessionService, useValue: sessionService },
         { provide: HookManager, useValue: hookManager },
+        { provide: StorageService, useValue: storageService },
       ],
     }).compile();
 
@@ -163,6 +176,20 @@ describe('MessageService', () => {
       expect(mockEngine.sendImageMessage).toHaveBeenCalledWith(
         '628123456789@c.us',
         expect.objectContaining({ data: 'iVBORw0KGgoAAAAN...', mimetype: 'image/png' }),
+      );
+    });
+
+    it('should send image via storage path with mimetype', async () => {
+      await service.sendImage('sess-1', {
+        chatId: '628123456789@c.us',
+        path: 'uploads/image.jpg',
+        mimetype: 'image/jpeg',
+      });
+
+      expect(storageService.getFile).toHaveBeenCalledWith('uploads/image.jpg');
+      expect(mockEngine.sendImageMessage).toHaveBeenCalledWith(
+        '628123456789@c.us',
+        expect.objectContaining({ data: Buffer.from('file-bytes'), mimetype: 'image/jpeg' }),
       );
     });
   });
@@ -315,9 +342,9 @@ describe('MessageService', () => {
   // ── buildMediaInput (via sendImage) ───────────────────────────────
 
   describe('buildMediaInput validation', () => {
-    it('should throw when neither url nor base64 is provided', async () => {
+    it('should throw when neither url, base64, nor path is provided', async () => {
       await expect(service.sendImage('sess-1', { chatId: 'test@c.us' })).rejects.toThrow(
-        'Either url or base64 must be provided',
+        'Either url, base64, or path must be provided',
       );
     });
 
@@ -327,7 +354,16 @@ describe('MessageService', () => {
           chatId: 'test@c.us',
           base64: 'data...',
         }),
-      ).rejects.toThrow('mimetype is required when using base64 data');
+      ).rejects.toThrow('mimetype is required when using base64 or path data');
+    });
+
+    it('should throw when path is provided without mimetype', async () => {
+      await expect(
+        service.sendImage('sess-1', {
+          chatId: 'test@c.us',
+          path: 'uploads/image.jpg',
+        }),
+      ).rejects.toThrow('mimetype is required when using base64 or path data');
     });
   });
 
