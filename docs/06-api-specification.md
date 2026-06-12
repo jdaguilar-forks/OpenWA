@@ -285,10 +285,11 @@ Media can be sent using three approaches:
   }
 }
 
-// Option 3: File path (for local files - server side only)
+// Option 3: Path within the managed storage directory (mimetype required)
 {
   "image": {
-    "path": "/uploads/image.jpg"
+    "path": "uploads/image.jpg",
+    "mimetype": "image/jpeg"
   }
 }
 ```

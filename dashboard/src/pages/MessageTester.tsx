@@ -1,7 +1,7 @@
 import { useState, useEffect } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Send, CheckCircle, XCircle, Loader2 } from 'lucide-react';
-import { messageApi } from '../services/api';
+import { messageApi, type MediaPayload } from '../services/api';
 import { useDocumentTitle } from '../hooks/useDocumentTitle';
 import { useRole } from '../hooks/useRole';
 import { useSessionsQuery, useSessionGroupsQuery } from '../hooks/queries';
@@ -17,6 +17,15 @@ interface ApiResponse {
 
 const messageTypes = ['text', 'image', 'video', 'audio', 'document'] as const;
 
+function readFileAsBase64(file: File): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve((reader.result as string).split(',')[1] ?? '');
+    reader.onerror = () => reject(reader.error ?? new Error('Failed to read file'));
+    reader.readAsDataURL(file);
+  });
+}
+
 export function MessageTester() {
   const { t } = useTranslation();
   useDocumentTitle(t('messageTester.title'));
@@ -29,7 +38,9 @@ export function MessageTester() {
   const [selectedGroup, setSelectedGroup] = useState('');
   const [messageType, setMessageType] = useState<typeof messageTypes[number]>('text');
   const [content, setContent] = useState('');
+  const [mediaSource, setMediaSource] = useState<'url' | 'upload'>('url');
   const [mediaUrl, setMediaUrl] = useState('');
+  const [mediaFile, setMediaFile] = useState<File | null>(null);
   const [isLoading, setIsLoading] = useState(false);
   const [response, setResponse] = useState<ApiResponse | null>(null);
 
@@ -53,6 +64,17 @@ export function MessageTester() {
     }
   }, [groups, selectedGroup, recipientType]);
 
+  const buildMediaPayload = async (): Promise<MediaPayload> => {
+    if (mediaSource === 'upload' && mediaFile) {
+      return {
+        base64: await readFileAsBase64(mediaFile),
+        mimetype: mediaFile.type || 'application/octet-stream',
+        filename: mediaFile.name,
+      };
+    }
+    return { url: mediaUrl };
+  };
+
   const handleSend = async () => {
     const targetId = recipientType === 'group' ? selectedGroup : recipient;
     if (!session || !targetId) return;
@@ -65,14 +87,18 @@ export function MessageTester() {
       let result;
       if (messageType === 'text') {
         result = await messageApi.sendText(session, chatId, content);
-      } else if (messageType === 'image') {
-        result = await messageApi.sendImage(session, chatId, mediaUrl, content);
-      } else if (messageType === 'video') {
-        result = await messageApi.sendVideo(session, chatId, mediaUrl, content);
-      } else if (messageType === 'audio') {
-        result = await messageApi.sendAudio(session, chatId, mediaUrl);
       } else {
-        result = await messageApi.sendDocument(session, chatId, mediaUrl, content);
+        const media = await buildMediaPayload();
+
+        if (messageType === 'image') {
+          result = await messageApi.sendImage(session, chatId, media, content);
+        } else if (messageType === 'video') {
+          result = await messageApi.sendVideo(session, chatId, media, content);
+        } else if (messageType === 'audio') {
+          result = await messageApi.sendAudio(session, chatId, media);
+        } else {
+          result = await messageApi.sendDocument(session, chatId, { ...media, filename: content || media.filename });
+        }
       }
 
       setResponse({
@@ -197,14 +223,35 @@ export function MessageTester() {
           ) : (
             <>
               <div className="form-group">
-                <label>{t('messageTester.mediaUrl')}</label>
-                <input
-                  type="text"
-                  value={mediaUrl}
-                  onChange={e => setMediaUrl(e.target.value)}
-                  placeholder="https://example.com/file.jpg"
-                />
+                <label>{t('messageTester.mediaSource')}</label>
+                <div className="toggle-group">
+                  <button className={mediaSource === 'url' ? 'active' : ''} onClick={() => setMediaSource('url')}>
+                    {t('messageTester.mediaSourceUrl')}
+                  </button>
+                  <button className={mediaSource === 'upload' ? 'active' : ''} onClick={() => setMediaSource('upload')}>
+                    {t('messageTester.mediaSourceUpload')}
+                  </button>
+                </div>
               </div>
+
+              {mediaSource === 'url' ? (
+                <div className="form-group" key="media-url">
+                  <label>{t('messageTester.mediaUrl')}</label>
+                  <input
+                    type="text"
+                    value={mediaUrl}
+                    onChange={e => setMediaUrl(e.target.value)}
+                    placeholder="https://example.com/file.jpg"
+                  />
+                </div>
+              ) : (
+                <div className="form-group" key="media-upload">
+                  <label>{t('messageTester.mediaFile')}</label>
+                  <input type="file" onChange={e => setMediaFile(e.target.files?.[0] ?? null)} />
+                  <span className="hint">{mediaFile ? mediaFile.name : t('messageTester.mediaFileHint')}</span>
+                </div>
+              )}
+
               {messageType !== 'audio' && (
                 <div className="form-group">
                   <label>

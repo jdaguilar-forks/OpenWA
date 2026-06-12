@@ -36,7 +36,7 @@ export class SendMediaMessageDto {
   })
   @IsOptional()
   @IsUrl()
-  @ValidateIf((o: SendMediaMessageDto) => !o.base64)
+  @ValidateIf((o: SendMediaMessageDto) => !o.base64 && !o.path)
   url?: string;
 
   @ApiPropertyOptional({
@@ -44,11 +44,21 @@ export class SendMediaMessageDto {
   })
   @IsOptional()
   @IsString()
-  @ValidateIf((o: SendMediaMessageDto) => !o.url)
+  @ValidateIf((o: SendMediaMessageDto) => !o.url && !o.path)
   base64?: string;
 
   @ApiPropertyOptional({
-    description: 'Media MIME type (required when using base64)',
+    description:
+      'Path to a file within the managed storage directory (relative, e.g. "uploads/image.jpg"). Cannot be combined with url or base64.',
+    example: 'uploads/image.jpg',
+  })
+  @IsOptional()
+  @IsString()
+  @ValidateIf((o: SendMediaMessageDto) => !o.url && !o.base64)
+  path?: string;
+
+  @ApiPropertyOptional({
+    description: 'Media MIME type (required when using base64 or path)',
     example: 'image/jpeg',
   })
   @IsOptional()
