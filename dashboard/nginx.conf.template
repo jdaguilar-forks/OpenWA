@@ -1,3 +1,8 @@
+# Re-resolve the openwa hostname periodically instead of caching its IP for
+# the lifetime of the worker process - avoids 502s after openwa is recreated
+# (e.g. rebuilt) and gets a new container IP.
+resolver ${RESOLVER} valid=10s;
+
 server {
     listen 80;
     server_name localhost;
@@ -13,9 +18,11 @@ server {
         try_files $uri $uri/ /index.html;
     }
 
+    set $openwa_backend http://openwa:2785;
+
     # Proxy API requests to backend
     location /api/ {
-        proxy_pass http://openwa:2785;
+        proxy_pass $openwa_backend;
         proxy_http_version 1.1;
         proxy_set_header Upgrade $http_upgrade;
         proxy_set_header Connection 'upgrade';
@@ -25,7 +32,7 @@ server {
 
     # WebSocket proxy
     location /socket.io/ {
-        proxy_pass http://openwa:2785;
+        proxy_pass $openwa_backend;
         proxy_http_version 1.1;
         proxy_set_header Upgrade $http_upgrade;
         proxy_set_header Connection 'upgrade';

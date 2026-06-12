@@ -2,6 +2,7 @@ import { EventEmitter } from 'events';
 import { Client, LocalAuth, MessageMedia } from 'whatsapp-web.js';
 import * as qrcode from 'qrcode';
 import * as path from 'path';
+import * as fs from 'fs';
 import {
   IWhatsAppEngine,
   EngineStatus,
@@ -88,6 +89,8 @@ export class WhatsAppWebJsAdapter extends EventEmitter implements IWhatsAppEngin
         );
       }
 
+      this.clearStaleLockFiles();
+
       this.client = new Client({
         authStrategy: new LocalAuth({
           clientId: this.config.sessionId,
@@ -104,6 +107,22 @@ export class WhatsAppWebJsAdapter extends EventEmitter implements IWhatsAppEngin
     } catch (error) {
       this.setStatus(EngineStatus.FAILED);
       throw error;
+    }
+  }
+
+  // Chrome's Singleton* lock files reference the previous container's hostname/PID,
+  // which never matches after a container/laptop restart, leaving Puppeteer unable
+  // to launch ("profile appears to be in use by another process").
+  private clearStaleLockFiles(): void {
+    const sessionDir = path.join(path.resolve(this.config.sessionDataPath), `session-${this.config.sessionId}`);
+    const lockFiles = ['SingletonLock', 'SingletonCookie', 'SingletonSocket'];
+
+    for (const file of lockFiles) {
+      try {
+        fs.rmSync(path.join(sessionDir, file), { force: true });
+      } catch (error) {
+        this.logger.warn(`Failed to remove stale lock file ${file}`, String(error));
+      }
     }
   }
 

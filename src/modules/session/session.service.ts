@@ -7,7 +7,7 @@ import {
   OnModuleInit,
 } from '@nestjs/common';
 import { InjectRepository, InjectDataSource } from '@nestjs/typeorm';
-import { Repository, In, DataSource } from 'typeorm';
+import { Repository, In, IsNull, Not, DataSource } from 'typeorm';
 import { Session, SessionStatus } from './entities/session.entity';
 import { CreateSessionDto } from './dto';
 import { EngineFactory } from '../../engine/engine.factory';
@@ -66,6 +66,26 @@ export class SessionService implements OnModuleDestroy, OnModuleInit {
       this.logger.log(`Reset ${result.affected} session(s) to disconnected on startup`, {
         action: 'startup_reset',
         affected: result.affected,
+      });
+    }
+
+    // Auto-reconnect sessions that were previously authenticated (saved WhatsApp
+    // credentials on disk), so the connection comes back on its own after a
+    // container/laptop restart without manual intervention.
+    const sessionsToRestore = await this.sessionRepository.find({
+      where: { phone: Not(IsNull()) },
+    });
+
+    for (const session of sessionsToRestore) {
+      this.logger.log(`Auto-starting previously connected session: ${session.name}`, {
+        sessionId: session.id,
+        action: 'startup_autostart',
+      });
+      void this.start(session.id).catch((error: unknown) => {
+        this.logger.error(`Failed to auto-start session on startup: ${session.name}`, String(error), {
+          sessionId: session.id,
+          action: 'startup_autostart_failed',
+        });
       });
     }
   }
